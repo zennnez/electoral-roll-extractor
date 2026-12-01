@@ -83,7 +83,7 @@ flowchart TD
 
 - Clone the repository
   ```bash
-  git clone https://github.com/neha-nambiar/electoral-roll-extractor.git
+  git clone https://github.com/zennnez/electoral-roll-extractor.git
   cd electoral-roll-extractor
   ```
 
@@ -101,7 +101,7 @@ Update paths in `config.py` to match your environment:
 ```python
 # Adjust these paths according to your system
 TESSERACT_CMD = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
-POPPLER_PATH = r'path\to\poppler\bin'
+POPPLER_PATH = r'C:\Program Files\poppler-25.07.0\Library\bin'
 ```
 
 ### Usage
