@@ -14,13 +14,15 @@ from config import IMAGE_PARAMS
 # Set up logger
 logger = logging.getLogger(__name__)
 
-def preprocess_image(img: np.ndarray) -> np.ndarray:
+def preprocess_image(img: np.ndarray, fast: bool = False) -> np.ndarray:
     """
     Preprocess the input image for OCR by converting it to grayscale, denoising it, 
     and applying thresholding to create a binary image.
 
     Args:
         img: The input image in BGR format.
+        fast: Use a Gaussian blur instead of non-local-means denoising
+              (much cheaper; the result is only used for box detection).
 
     Returns:
         The preprocessed binary image after thresholding.
@@ -30,13 +32,17 @@ def preprocess_image(img: np.ndarray) -> np.ndarray:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         
         # Apply denoising
-        denoised = cv2.fastNlMeansDenoising(
-            gray, 
-            None, 
-            IMAGE_PARAMS['denoising_strength'],
-            IMAGE_PARAMS['template_window_size'],
-            IMAGE_PARAMS['search_window_size']
-        )
+        if fast:
+            k = IMAGE_PARAMS['fast_blur_kernel']
+            denoised = cv2.GaussianBlur(gray, (k, k), 0)
+        else:
+            denoised = cv2.fastNlMeansDenoising(
+                gray, 
+                None, 
+                IMAGE_PARAMS['denoising_strength'],
+                IMAGE_PARAMS['template_window_size'],
+                IMAGE_PARAMS['search_window_size']
+            )
         
         # Apply thresholding
         thresh = cv2.threshold(

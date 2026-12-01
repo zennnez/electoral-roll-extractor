@@ -113,6 +113,12 @@ POPPLER_PATH = r'C:\Program Files\poppler-25.07.0\Library\bin'
   ```
 - The pipeline will process the input PDF and generate structured outputs (CSV/Excel) in the output directory `electoral-roll-extractor/data/output/`.
 
+#### Performance options
+
+- `--workers N` - number of worker processes; pages are OCR'd in parallel (default: CPU count, `1` disables the pool).
+- `--fast-preprocess` - use a cheap Gaussian blur instead of non-local-means denoising when detecting boxes. Check box detection on your PDFs before relying on it.
+- `--debug` - save debug images (disabled by default because it slows extraction down).
+
 ### Project Structure
 
 ```

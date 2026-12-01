@@ -22,6 +22,10 @@ for directory in [INPUT_DIR, OUTPUT_DIR, DEBUG_DIR]:
 TESSERACT_CMD = r'C:\Program Files\Tesseract-OCR\tesseract.exe'  # Adjust for your system
 POPPLER_PATH = r'C:\Program Files\poppler-25.07.0\Library\bin'  # Adjust for your system
 
+# Parallelism: number of worker processes used to process PDF pages.
+# 1 = run in-process (no pool). Override with --workers.
+NUM_WORKERS = max(1, os.cpu_count() or 1)
+
 # Image processing parameters
 IMAGE_PARAMS = {
     # Denoising parameters
@@ -30,6 +34,7 @@ IMAGE_PARAMS = {
     'search_window_size': 21,
     
     # Contour detection parameters
+    'fast_blur_kernel': 3,  # Gaussian kernel used instead of NL-means when --fast-preprocess is set
     'contour_area_threshold': 100,
     'max_contours': 30,
     
@@ -38,7 +43,7 @@ IMAGE_PARAMS = {
     'number_width': 30,
     
     # Debug settings
-    'save_debug_images': True,
+    'save_debug_images': False,  # enable with --debug
     'debug_image_interval': 5  # Save debug image every nth box
 }
 

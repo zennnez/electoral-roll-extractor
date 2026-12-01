@@ -7,12 +7,14 @@ It processes all PDF files in the input directory and creates corresponding outp
 
 Usage:
     python main.py [--input-dir INPUT_DIR] [--output-dir OUTPUT_DIR] [--debug] [--numocr]
+                   [--workers N] [--fast-preprocess]
 """
 import os
 import re
 import sys
 import logging
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 import cv2
 import numpy as np
@@ -111,6 +113,19 @@ def parse_arguments():
         action="store_true",
         help="Use OCR numbers instead of sequential numbering"
     )
+
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=config.NUM_WORKERS,
+        help="Number of worker processes for page processing (1 = no pool, default: CPU count)"
+    )
+
+    parser.add_argument(
+        "--fast-preprocess",
+        action="store_true",
+        help="Use a cheap blur instead of NL-means denoising for box detection"
+    )
     
     return parser.parse_args()
 
@@ -195,13 +210,134 @@ def sort_boxes_reading_order(boxes):
     return sorted(boxes, key=lambda b: (b[1] // row_bucket, b[0]))
 
 
-def extract_data_from_pdf(pdf_path, use_ocr_numbers=False):
+def _init_worker(tesseract_cmd, limit_threads):
+    """Per-process setup for page workers (also required under Windows 'spawn')."""
+    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+    if limit_threads:
+        # One page per process: stop Tesseract/OpenCV from oversubscribing the CPU
+        os.environ["OMP_THREAD_LIMIT"] = "1"
+        cv2.setNumThreads(1)
+
+
+def process_page(pdf_path, page_num, dpi, use_ocr_numbers, save_debug, fast_preprocess):
+    """
+    Render and OCR a single PDF page.
+
+    Runs in a worker process, so it returns plain data (including log messages)
+    instead of touching shared state. Sequential voter numbers are assigned later
+    by assign_sequential_numbers(), because they depend on the previous page.
+
+    Returns:
+        dict with page, entries, total_boxes, raw_contours and log lines.
+    """
+    logs = []
+    result = {"page": page_num, "entries": [], "total_boxes": 0, "raw_contours": 0, "logs": logs}
+
+    images = pdf2image.convert_from_path(
+        pdf_path,
+        dpi=dpi,
+        first_page=page_num,
+        last_page=page_num,
+        poppler_path=config.POPPLER_PATH
+    )
+    if not images:
+        raise RuntimeError(f"Poppler returned no image for page {page_num} of {pdf_path}")
+    img = cv2.cvtColor(np.array(images[0]), cv2.COLOR_RGB2BGR)
+
+    # Preprocess the image
+    preprocessed = preprocess_image(img, fast=fast_preprocess)
+
+    # Find candidate boxes and filter to actual elector boxes
+    raw_boxes = find_boxes(preprocessed)
+    boxes = filter_elector_boxes(raw_boxes, img.shape)
+    result["raw_contours"] = len(raw_boxes)
+
+    if not boxes:
+        logs.append((logging.INFO, f"Skipping page {page_num}: no elector boxes detected (roll info / non-elector page)"))
+        return result
+
+    result["total_boxes"] = len(boxes)
+    logs.append((logging.INFO, f"Found {len(boxes)} elector boxes on page {page_num} (out of {len(raw_boxes)} contours)"))
+
+    # Sort boxes top-to-bottom, left-to-right
+    boxes = sort_boxes_reading_order(boxes)
+
+    # Save debug image of detected elector boxes
+    if save_debug:
+        debug_img = create_debug_image(img, boxes)
+        debug_path = os.path.join(config.DEBUG_DIR, f"page_{page_num}_boxes.png")
+        cv2.imwrite(debug_path, debug_img)
+
+    page_data = []
+    for box_idx, box in enumerate(boxes):
+        x, y, w, h = box
+
+        # Extract region of interest
+        roi = preprocessed[y:y+h, x:x+w]
+
+        # Find inner box (voter number box)
+        inner_boxes = find_inner_boxes(roi)
+        if not inner_boxes:
+            continue
+        inner_box = inner_boxes[0]
+
+        box_data = process_voter_box(
+            img=img,
+            box=box,
+            inner_box=inner_box,
+            current_box_index=box_idx,
+            page_number=page_num,
+            prev_box_data=None,  # sequential numbers are fixed up after all pages are done
+            use_ocr_numbers=use_ocr_numbers
+        )
+
+        # Only keep valid boxes
+        if box_data is None:
+            continue
+
+        box_data["page"] = page_num
+        box_data["box"] = box_idx + 1
+        page_data.append(box_data)
+
+        # Save debug image at intervals
+        if save_debug and box_idx % config.IMAGE_PARAMS["debug_image_interval"] == 0:
+            debug_img = create_debug_image(img, [box], 0, inner_box)
+            debug_path = os.path.join(config.DEBUG_DIR, f"page_{page_num}_box_{box_idx+1}.png")
+            cv2.imwrite(debug_path, debug_img)
+
+    # Fix OCR numbers for the entire page if using OCR mode
+    if use_ocr_numbers and page_data:
+        page_data = fix_page_ocr_numbers(page_data)
+
+    result["entries"] = page_data
+    logs.append((logging.INFO, f"Processed {len(page_data)} valid voter boxes out of {len(boxes)} elector boxes on page {page_num}"))
+    return result
+
+
+def assign_sequential_numbers(entries):
+    """
+    Number entries sequentially across pages (same rule as before parallelisation):
+    the first valid entry keeps its box position, every later one is previous + 1.
+    """
+    prev = None
+    for entry in entries:
+        if prev is None:
+            entry["number"] = str(entry["box"])
+        else:
+            entry["number"] = str(int(prev["number"]) + 1)
+        prev = entry
+    return entries
+
+
+def extract_data_from_pdf(pdf_path, use_ocr_numbers=False, workers=1, fast_preprocess=False):
     """
     Extract voter information from a PDF file.
 
     Args:
         pdf_path: Path to the PDF file.
         use_ocr_numbers: Whether to use OCR numbers instead of sequential numbering
+        workers: Number of worker processes (1 runs pages in-process)
+        fast_preprocess: Use a cheap blur instead of NL-means denoising for box detection
 
     Returns:
         A list of dictionaries containing extracted voter information.
@@ -210,127 +346,71 @@ def extract_data_from_pdf(pdf_path, use_ocr_numbers=False):
     logger.info(f"Starting data extraction from: {pdf_path}")
     logger.info(f"Using {'OCR' if use_ocr_numbers else 'sequential'} numbers")
 
-    # Convert PDF to images at an adaptive DPI so oversized PDFs don't blow up memory/runtime
+    # Pages are rendered one at a time inside process_page() at an adaptive DPI
+    # so oversized PDFs don't blow up memory/runtime
     dpi = get_target_dpi(pdf_path)
-    logger.info(f"Converting PDF to images (dpi={dpi})...")
-    images = pdf2image.convert_from_path(
-        pdf_path,
-        dpi=dpi,
-        poppler_path=config.POPPLER_PATH
-    )
-    logger.info(f"PDF converted to {len(images)} images")
+    info = pdf2image.pdfinfo_from_path(str(pdf_path), poppler_path=config.POPPLER_PATH)
+    num_pages = int(info["Pages"])
+    workers = max(1, min(workers, num_pages))
+    logger.info(f"Processing {num_pages} pages (dpi={dpi}, workers={workers})")
 
-    # Container for extracted data
+    save_debug = config.IMAGE_PARAMS["save_debug_images"]
+    page_args = [
+        (str(pdf_path), page_num, dpi, use_ocr_numbers, save_debug, fast_preprocess)
+        for page_num in range(1, num_pages + 1)
+    ]
+
+    results = []
+    if workers == 1:
+        for args in tqdm(page_args, desc="Processing pages"):
+            results.append(process_page(*args))
+    else:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            initializer=_init_worker,
+            initargs=(config.TESSERACT_CMD, True)
+        ) as pool:
+            futures = {pool.submit(process_page, *args): args[1] for args in page_args}
+            for future in tqdm(as_completed(futures), total=num_pages, desc="Processing pages"):
+                try:
+                    results.append(future.result())
+                except Exception:
+                    logger.error(f"Page {futures[future]} of {pdf_path} failed")
+                    for f in futures:
+                        f.cancel()
+                    raise
+
+    # Aggregate in page order
     all_data = []
-    prev_box_data = None
     total_boxes = 0
-    valid_boxes = 0
     first_valid_page = None
     last_valid_page = None
     skipped_pages = []
 
-    # Process each page
-    for page_idx, image in enumerate(tqdm(images, desc="Processing pages")):
-        page_num = page_idx + 1
-        # Convert PIL image to OpenCV format
-        img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+    for result in sorted(results, key=lambda r: r["page"]):
+        page_num = result["page"]
+        for level, message in result["logs"]:
+            logger.log(level, message)
+        total_boxes += result["total_boxes"]
 
-        # Preprocess the image
-        preprocessed = preprocess_image(img)
-
-        # Find candidate boxes and filter to actual elector boxes
-        raw_boxes = find_boxes(preprocessed)
-        boxes = filter_elector_boxes(raw_boxes, img.shape)
-
-        if not boxes:
+        if not result["entries"]:
+            if result["total_boxes"]:
+                logger.info(f"Skipping page {page_num}: no valid voter entries extracted")
             skipped_pages.append(page_num)
-            logger.info(f"Skipping page {page_num}: no elector boxes detected (roll info / non-elector page)")
-            continue
-
-        total_boxes += len(boxes)
-        logger.info(f"Found {len(boxes)} elector boxes on page {page_num} (out of {len(raw_boxes)} contours)")
-
-        # Sort boxes top-to-bottom, left-to-right
-        boxes = sort_boxes_reading_order(boxes)
-
-        # Save debug image of detected elector boxes
-        if config.IMAGE_PARAMS["save_debug_images"]:
-            debug_img = create_debug_image(img, boxes)
-            debug_path = os.path.join(config.DEBUG_DIR, f"page_{page_num}_boxes.png")
-            cv2.imwrite(debug_path, debug_img)
-
-        # Container for page data
-        page_data = []
-        page_valid_boxes = 0
-
-        # Process each box
-        for box_idx, box in enumerate(tqdm(boxes, desc=f"Page {page_num} boxes", leave=False)):
-            x, y, w, h = box
-
-            # Extract region of interest
-            roi = preprocessed[y:y+h, x:x+w]
-
-            # Find inner box (voter number box)
-            inner_boxes = find_inner_boxes(roi)
-
-            if inner_boxes:
-                inner_box = inner_boxes[0]
-
-                # Extract data from the box with additional parameters
-                box_data = process_voter_box(
-                    img=img,
-                    box=box,
-                    inner_box=inner_box,
-                    current_box_index=box_idx,
-                    page_number=page_num,
-                    prev_box_data=prev_box_data,
-                    use_ocr_numbers=use_ocr_numbers
-                )
-
-                # Only process valid boxes
-                if box_data is not None:
-                    # Add metadata
-                    box_data["page"] = page_num
-                    box_data["box"] = box_idx + 1
-
-                    # Add to page data
-                    page_data.append(box_data)
-                    prev_box_data = box_data
-                    page_valid_boxes += 1
-                    valid_boxes += 1
-
-                    # Save debug image at intervals
-                    if (config.IMAGE_PARAMS["save_debug_images"] and
-                        box_idx % config.IMAGE_PARAMS["debug_image_interval"] == 0):
-                        debug_img = create_debug_image(img, [box], 0, inner_box)
-                        debug_path = os.path.join(
-                            config.DEBUG_DIR,
-                            f"page_{page_num}_box_{box_idx+1}.png"
-                        )
-                        cv2.imwrite(debug_path, debug_img)
-
-        if page_valid_boxes == 0:
-            skipped_pages.append(page_num)
-            logger.info(f"Skipping page {page_num}: no valid voter entries extracted")
             continue
 
         if first_valid_page is None:
             first_valid_page = page_num
             logger.info(f"Detected first valid elector page: page {first_valid_page}")
         last_valid_page = page_num
+        all_data.extend(result["entries"])
 
-        # Fix OCR numbers for the entire page if using OCR mode
-        if use_ocr_numbers and page_data:
-            page_data = fix_page_ocr_numbers(page_data)
-
-        # Add page data to all data
-        all_data.extend(page_data)
-
-        logger.info(f"Processed {page_valid_boxes} valid voter boxes out of {len(boxes)} elector boxes on page {page_num}")
+    if not use_ocr_numbers:
+        assign_sequential_numbers(all_data)
 
     logger.info(
-        f"Extraction complete. Found {valid_boxes} valid voter entries out of {total_boxes} elector boxes "
-        f"across {len(images)} pages (valid pages: {first_valid_page}-{last_valid_page}, skipped pages: {skipped_pages})"
+        f"Extraction complete. Found {len(all_data)} valid voter entries out of {total_boxes} elector boxes "
+        f"across {num_pages} pages (valid pages: {first_valid_page}-{last_valid_page}, skipped pages: {skipped_pages})"
     )
     return all_data
 
@@ -417,7 +497,12 @@ def main():
                 csv_path, excel_path = generate_output_paths(pdf_file, args.output_dir)
                 
                 # Extract data from PDF
-                data = extract_data_from_pdf(pdf_file, use_ocr_numbers=args.numocr)
+                data = extract_data_from_pdf(
+                    pdf_file,
+                    use_ocr_numbers=args.numocr,
+                    workers=args.workers,
+                    fast_preprocess=args.fast_preprocess
+                )
                 
                 if not data:
                     logger.warning(f"No data extracted from {pdf_file.name}")
