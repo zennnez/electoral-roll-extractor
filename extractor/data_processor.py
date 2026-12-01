@@ -78,19 +78,24 @@ def extract_name_and_relation(text: str) -> Tuple[str, str]:
         cleaned = re.sub(r'[^a-zA-Z\s]', ' ', text)
         cleaned = re.sub(r'\s+', ' ', cleaned).strip().lower()
         
-        # Extract name
-        name_match = re.search(r'(?:name|others)\s*(.*)', cleaned)
+        # Extract name after relation label (avoid matching "others" inside "mothers")
+        name_match = re.search(
+            r"\b(?:father|husband|mother|others)(?:\s*s)?(?:\s+name)?\s*(.*)",
+            cleaned,
+        )
         name = name_match.group(1).strip() if name_match else ''
-        
+
         # Format name
         name = ' '.join(word.capitalize() for word in name.split())
-        
+
         # Determine relation type
-        if "father" in cleaned:
+        if re.search(r'\bfather\b', cleaned):
             relation = "FTHR"
-        elif "husband" in cleaned:
+        elif re.search(r'\bhusband\b', cleaned):
             relation = "HSBN"
-        elif "others" in cleaned:
+        elif re.search(r'\bmother', cleaned):
+            relation = "MTHR"
+        elif re.search(r'\bothers?\b', cleaned):
             relation = "OTHR"
         else:
             relation = ""
@@ -196,7 +201,7 @@ def extract_age(text: str) -> Optional[int]:
         if not isinstance(text, str):
             return None
             
-        match = re.search(r'Ag[ee]\s*[:!l+]\s*(\d+)', text, re.IGNORECASE)
+        match = re.search(r'\bAg[ea]\s*[:!l+\-]?\s*(\d+)', text, re.IGNORECASE)
         return int(match.group(1)) if match else None
     except Exception as e:
         logger.error(f"Error extracting age: {e}")
@@ -373,6 +378,34 @@ def validate_and_fix_epic(epic: str) -> str:
     return ''
 
 
+_FIELD_PATTERNS = [
+    ("relation", re.compile(r"^\s*(?:Father|Husband|Mother|Others)(?:'?s)?(?:\s*Name)?\b", re.IGNORECASE)),
+    ("house", re.compile(r"^\s*House\s*Number\b", re.IGNORECASE)),
+    ("age_gender", re.compile(r"^\s*Ag[ea]\b", re.IGNORECASE)),
+    ("name", re.compile(r"^\s*Name\b", re.IGNORECASE)),
+]
+
+
+def parse_voter_block(block_text: str) -> dict:
+    """Split a multi-line OCR text block into logical fields by header labels."""
+    fields = {"name": [], "relation": [], "house": [], "age_gender": []}
+    if not isinstance(block_text, str) or not block_text.strip():
+        return {k: "" for k in fields}
+
+    current = None
+    for raw_line in block_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        matched = next((key for key, pat in _FIELD_PATTERNS if pat.match(line)), None)
+        if matched:
+            current = matched
+        if current:
+            fields[current].append(line)
+
+    return {k: " ".join(v) for k, v in fields.items()}
+
+
 def process_raw_data(df: pd.DataFrame, required_columns: List[str]) -> pd.DataFrame:
     """
     Process the raw extracted data to create a structured DataFrame.
@@ -391,35 +424,55 @@ def process_raw_data(df: pd.DataFrame, required_columns: List[str]) -> pd.DataFr
         filtered_df = df.dropna(subset=required_columns, how='all').reset_index(drop=True)
         logger.info(f"Filtered from {len(df)} to {len(filtered_df)} valid entries")
         
+        # Build full text block per row (prefer un-truncated full_text when available)
+        if 'full_text' in filtered_df.columns:
+            full_blocks = filtered_df['full_text'].fillna('').astype(str)
+        else:
+            line_cols = [c for c in ['line1', 'line2', 'line3', 'line4'] if c in filtered_df.columns]
+            full_blocks = filtered_df[line_cols].fillna('').astype(str).agg('\n'.join, axis=1)
+
+        parsed = full_blocks.apply(parse_voter_block)
+        name_series = parsed.apply(lambda d: d['name'])
+        rel_series = parsed.apply(lambda d: d['relation'])
+        house_series = parsed.apply(lambda d: d['house'])
+        age_gender_series = parsed.apply(lambda d: d['age_gender'])
+
         # Extract structured data
         processed_df = pd.DataFrame()
         
         # Extract EPIC No from top_right_text
-        processed_df['EPIC No'] = filtered_df['top_right_text'].str.replace(r'[^A-Z0-9]', '', regex=True)
-        
-        # Clean and validate EPIC numbers
-        if 'top_right_text' in df.columns:
-            df['top_right_text'] = df['top_right_text'].apply(validate_and_fix_epic)
+        processed_df['EPIC No'] = (
+            filtered_df['top_right_text']
+            .fillna('')
+            .astype(str)
+            .str.upper()
+            .str.replace(r'[^A-Z0-9]', '', regex=True)
+        )
         
         # Extract and format voter name
-        processed_df['Voter Full Name'] = filtered_df['line1'].apply(extract_and_format_name)
+        processed_df['Voter Full Name'] = name_series.apply(extract_and_format_name)
         
         # Extract relative's name and relation type
         processed_df['Relative\'s Name'], processed_df['Relation Type'] = zip(
-            *filtered_df['line2'].apply(extract_name_and_relation)
+            *rel_series.apply(extract_name_and_relation)
         )
         
         # Extract house number
-        processed_df['House No'] = filtered_df['line3'].apply(extract_house_number)
+        processed_df['House No'] = house_series.apply(extract_house_number)
         
         # Clean and convert part number
         processed_df['Part S.No'] = filtered_df['number'].apply(clean_number)
         
-        # Extract age
-        processed_df['Age'] = filtered_df['line4'].apply(extract_age)
-        
-        # Extract gender
-        processed_df['Gender'] = filtered_df['line4'].apply(extract_gender)
+        # Extract age and gender from age_gender section (fall back to full block if needed)
+        processed_df['Age'] = age_gender_series.apply(extract_age)
+        missing_age = processed_df['Age'].isna()
+        if missing_age.any():
+            processed_df.loc[missing_age, 'Age'] = full_blocks[missing_age].apply(extract_age)
+
+        processed_df['Gender'] = age_gender_series.apply(extract_gender)
+        missing_gender = processed_df['Gender'].isna()
+        if missing_gender.any():
+            processed_df.loc[missing_gender, 'Gender'] = full_blocks[missing_gender].apply(extract_gender)
         
         # Sort by part number
         processed_df = processed_df.sort_values(by='Part S.No', ascending=True)

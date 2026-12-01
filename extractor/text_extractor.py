@@ -195,7 +195,7 @@ def process_voter_box(
         # Define region for the main text block
         text_x = 5
         text_y = iy + ih + 5
-        text_w = int(w * 2/3)
+        text_w = int(w * 0.72)
         text_h = h - text_y - 5
         
         # Extract main text
@@ -224,22 +224,21 @@ def process_voter_box(
                 expected_number = str(current_box_index + 1)
             number = expected_number
         
-        # Ensure we have exactly 4 lines
-        while len(lines) < 4:
-            lines.append('')
-        
-        # Take only the first 4 lines
-        lines = lines[:4]
-        
+        full_text = '\n'.join(lines)
+
+        # Ensure we have at least 4 lines for legacy line1..line4 columns
+        padded_lines = lines + [''] * max(0, 4 - len(lines))
+
         # Return structured data
         return {
             'number': number,
             'ocr_number': ocr_number,
             'top_right_text': top_right_text,
-            'line1': lines[0],
-            'line2': lines[1],
-            'line3': lines[2],
-            'line4': lines[3]
+            'line1': padded_lines[0],
+            'line2': padded_lines[1],
+            'line3': padded_lines[2],
+            'line4': padded_lines[3],
+            'full_text': full_text
         }
     except Exception as e:
         logger.error(f"Error processing voter box: {e}")
