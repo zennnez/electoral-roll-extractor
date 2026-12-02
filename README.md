@@ -92,7 +92,7 @@ One-time setup: **Settings → Pages → Build and deployment → Source: GitHub
 ### Run / test locally
 
 ```bash
-scripts/vendor.sh                       # fetch pinned libs into docs/vendor (needs npm)
+bash scripts/vendor.sh                     # fetch pinned libs into docs/vendor (needs npm)
 python3 -m http.server -d docs 8000     # then open http://localhost:8000
 node scripts/test_browser.mjs roll.pdf truth.csv   # headless end-to-end test (needs Playwright)
 ```

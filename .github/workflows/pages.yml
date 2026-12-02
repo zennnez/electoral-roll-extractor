@@ -31,7 +31,7 @@ jobs:
         run: |
           for f in docs/js/*.js docs/sw.js; do cp "$f" "/tmp/check.mjs" && node --check /tmp/check.mjs || exit 1; done
       - name: Vendor pinned libraries (pdf.js, OpenCV.js, Tesseract.js)
-        run: scripts/vendor.sh
+        run: bash scripts/vendor.sh
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
