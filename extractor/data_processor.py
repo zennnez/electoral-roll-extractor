@@ -359,13 +359,9 @@ def validate_and_fix_epic(epic: str) -> str:
     # Fix number part (rest of characters)
     fixed_number = fix_epic_part(number_part, is_prefix=False)
     
-    # Ensure number part is exactly 7 digits
-    if fixed_number.isdigit():
-        fixed_number = fixed_number[:7].zfill(7)
-    else:
-        # Try to extract just the digits
-        digits = ''.join(c for c in fixed_number if c.isdigit())
-        fixed_number = digits[:7].zfill(7)
+    # Number part must be exactly 7 digits. Do not zero-pad: padding turns a
+    # dropped OCR digit into a plausible-looking but wrong EPIC.
+    fixed_number = ''.join(c for c in fixed_number if c.isdigit())[:7]
     
     # Combine and validate final result
     result = fixed_prefix + fixed_number
@@ -441,13 +437,17 @@ def process_raw_data(df: pd.DataFrame, required_columns: List[str]) -> pd.DataFr
         processed_df = pd.DataFrame()
         
         # Extract EPIC No from top_right_text
-        processed_df['EPIC No'] = (
+        raw_epic = (
             filtered_df['top_right_text']
             .fillna('')
             .astype(str)
             .str.upper()
             .str.replace(r'[^A-Z0-9]', '', regex=True)
         )
+        # Use the validated/corrected EPIC; if it can't be validated keep the raw
+        # OCR text (so the row can be reviewed) rather than blanking it.
+        validated = raw_epic.apply(validate_and_fix_epic)
+        processed_df['EPIC No'] = validated.where(validated != '', raw_epic)
         
         # Extract and format voter name
         processed_df['Voter Full Name'] = name_series.apply(extract_and_format_name)

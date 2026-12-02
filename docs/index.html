@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electoral Roll Extractor</title>
+<meta name="description" content="Extract voter data from electoral roll PDFs to CSV, entirely in your browser. Nothing is uploaded.">
+<style>
+  :root { --bg:#f7f7f5; --fg:#1c1c1a; --muted:#6b6b66; --card:#fff; --line:#dcdcd6; --accent:#1f6f5c; --warn:#b45309; --err:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161715; --fg:#ececE8; --muted:#9a9a93; --card:#1f201e; --line:#33342f; --accent:#4cc3a3; --warn:#f0a548; --err:#f97066; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.25rem; margin: 8px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  #drop { border:2px dashed var(--line); text-align:center; padding:28px 12px; cursor:pointer; border-radius:10px; }
+  #drop.over { border-color: var(--accent); }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  label { display:flex; flex-direction:column; font-size:.8rem; color:var(--muted); gap:3px; }
+  select, input[type=number] { padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); width:110px; }
+  button { padding:9px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button.sec { background:transparent; color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  progress { width:100%; height:10px; }
+  #status { color:var(--muted); font-size:.85rem; margin-top:6px; min-height:1.3em; }
+  #err { color:var(--err); }
+  .scroll { overflow:auto; max-height:420px; }
+  table { border-collapse:collapse; width:100%; font-size:.8rem; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--card); }
+  tr.flag td { background:color-mix(in srgb, var(--warn) 14%, transparent); }
+  td[contenteditable]:focus { outline:2px solid var(--accent); }
+  #preview { max-width:100%; border:1px solid var(--line); border-radius:6px; }
+  .stats { color:var(--muted); font-size:.85rem; }
+  ul.files { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Electoral Roll Extractor</h1>
+  <p class="sub">PDF → CSV, running fully in your browser. Files never leave your device.</p>
+
+  <div class="card">
+    <div id="drop" tabindex="0">Drop roll PDF(s) here or tap to choose<input id="file" type="file" accept="application/pdf" multiple hidden></div>
+    <ul class="files" id="files"></ul>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>Numbering
+        <select id="numbering">
+          <option value="auto">Auto (OCR + sequence)</option>
+          <option value="sequential">Sequential</option>
+          <option value="ocr">OCR only</option>
+        </select>
+      </label>
+      <label>From page <input id="from" type="number" min="1" placeholder="1"></label>
+      <label>To page <input id="to" type="number" min="1" placeholder="last"></label>
+      <label>Workers <input id="workers" type="number" min="1" max="8"></label>
+      <button id="run" disabled>Extract</button>
+      <button id="cancel" class="sec" disabled>Cancel</button>
+    </div>
+    <progress id="bar" value="0" max="1" hidden></progress>
+    <div id="status"></div>
+    <div id="err"></div>
+  </div>
+
+  <div class="card" id="result" hidden>
+    <div class="row" style="justify-content:space-between">
+      <span class="stats" id="stats"></span>
+      <span class="row">
+        <button id="dl">Download CSV</button>
+        <button id="dlraw" class="sec">Raw OCR CSV</button>
+      </span>
+    </div>
+    <p class="stats">Highlighted rows have a field that failed validation (see Flags). Cells are editable before download.</p>
+    <div class="scroll"><table id="tbl"></table></div>
+    <details><summary class="stats">Last page preview</summary><canvas id="preview"></canvas></details>
+  </div>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

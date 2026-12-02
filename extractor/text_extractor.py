@@ -116,6 +116,36 @@ def extract_text(
         return ""
 
 
+def extract_epic(
+    img: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int
+) -> str:
+    """
+    OCR the EPIC number region.
+
+    Differs from extract_text(): the crop is extended downwards (descenders such as
+    the tail of 'J' were being clipped by the serial-number box height), upscaled 2x,
+    and read as a single line restricted to A-Z / 0-9.
+    """
+    try:
+        img_h = img.shape[0]
+        h_ext = min(img_h - y - 2, int(h * 1.5))
+        roi = img[y:y + max(h_ext, h), x:x + w]
+        if roi.size == 0:
+            return ""
+        roi = cv2.resize(roi, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        return pytesseract.image_to_string(
+            roi,
+            config='--psm 7 --oem 3 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+        ).strip()
+    except Exception as e:
+        logger.error(f"Error extracting EPIC: {e}")
+        return ""
+
+
 def fix_page_ocr_numbers(page_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Fix OCR numbers in a page by ensuring they form a sequential series.
@@ -190,7 +220,7 @@ def process_voter_box(
         ocr_number = extract_number(clean_img, ix, iy, iw, ih)
         
         # Extract top right text (EPIC number)
-        top_right_text = extract_text(clean_img, iw+10, 0, w-iw-10, ih)
+        top_right_text = extract_epic(clean_img, iw+10, 0, w-iw-10, ih)
         
         # Define region for the main text block
         text_x = 5

@@ -72,7 +72,38 @@ flowchart TD
 - **Easy Configuration** - Customizable for different electoral roll formats
 
 
-## 📋 Requirements
+## 🌐 Browser version (GitHub Pages)
+
+**Live: https://zennnez.github.io/electoral-roll-extractor/**
+
+Drop a roll PDF on the page and download a CSV. Everything runs client-side, so **no file is ever uploaded**. It works on desktop and mobile (Chrome/Firefox/Safari) and offline after the first load.
+
+- Stack: pdf.js (render) → OpenCV.js (box detection, watermark inpaint) → Tesseract.js (OCR) → the same field parsing as `data_processor.py`.
+- Output: CSV (UTF-8 with BOM, opens correctly in Excel) with `Page`, `Box` and a `Flags` column marking rows whose EPIC/age/gender/relation failed validation. Cells are editable before download. A raw-OCR CSV is also available.
+- Options: numbering mode (auto / sequential / OCR), page range, number of OCR workers, cancel.
+- First visit downloads the OCR engine (~15 MB); it is cached afterwards.
+
+### Auto-publish
+
+`.github/workflows/pages.yml` publishes `docs/` on **every push to `main`** (or via *Actions → Run workflow*). It syntax-checks the JS, downloads the version-pinned libraries with `scripts/vendor.sh` (not committed), and deploys.
+
+One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Progress and the URL appear in the Actions tab.
+
+### Run / test locally
+
+```bash
+scripts/vendor.sh                       # fetch pinned libs into docs/vendor (needs npm)
+python3 -m http.server -d docs 8000     # then open http://localhost:8000
+node scripts/test_browser.mjs roll.pdf truth.csv   # headless end-to-end test (needs Playwright)
+```
+
+Differences from the Python pipeline: Gaussian blur (as in `--fast-preprocess`) replaces `fastNlMeansDenoising`, which is not in OpenCV.js; the Gender pattern also matches "Gender" (the old `Gen[de]r` did not); serial numbers use the full number box rather than the last 30 px.
+
+### EPIC reading (both versions)
+
+The EPIC is OCR'd from a taller, 2x-upscaled crop as a single line restricted to A-Z/0-9, then validated (3 letters + 7 digits). Validated values are written to the output; if validation fails the raw OCR text is kept (and flagged in the browser version) so the row can be reviewed. Short numbers are never zero-padded.
+
+## 📋 Requirements (Python version)
 
 - Python 3.7+
 - Tesseract OCR

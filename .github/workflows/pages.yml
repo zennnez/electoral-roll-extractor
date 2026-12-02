@@ -1,0 +1,40 @@
+name: Deploy web app to GitHub Pages
+
+# Publishes docs/ on every push to main (and on manual run).
+# One-time setup: repo Settings -> Pages -> Source: "GitHub Actions".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax-check web app (don't publish a broken page)
+        run: |
+          for f in docs/js/*.js docs/sw.js; do cp "$f" "/tmp/check.mjs" && node --check /tmp/check.mjs || exit 1; done
+      - name: Vendor pinned libraries (pdf.js, OpenCV.js, Tesseract.js)
+        run: scripts/vendor.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
