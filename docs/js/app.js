@@ -10,7 +10,25 @@ let rawRows = [];
 let rows = [];
 let abort = null;
 
-$('workers').value = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
+/**
+ * Pick an OCR worker count for this device. Each "worker" here is really ~2 Tesseract
+ * instances (text + digits/EPIC), each holding ~60-100 MB of WASM + model, so memory
+ * is the real limit on phones, not cores.
+ */
+function recommendWorkers() {
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory; // GB, bucketed; Chrome/Android only
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+  let n = Math.floor(cores / 2);
+  let why = `${cores} cores`;
+  if (mem) { n = Math.min(n, Math.floor(mem / 2)); why += `, ${mem} GB RAM`; }
+  else if (mobile) { n = Math.min(n, 2); why += ', memory unknown'; }
+  if (mobile) { n = Math.min(n, 3); why += ', mobile'; }
+  return { n: Math.max(1, Math.min(6, n)), why };
+}
+const rec = recommendWorkers();
+$('workers').placeholder = `auto (${rec.n})`;
+$('workers').title = `Auto = ${rec.n} (${rec.why}). Leave empty for auto, or enter 1-8.`;
 
 function setFiles(list) {
   files = [...list].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
@@ -57,10 +75,22 @@ $('run').onclick = async () => {
   abort = new AbortController();
   $('run').disabled = true; $('cancel').disabled = false;
   $('bar').hidden = false; $('bar').removeAttribute('value');
-  const pool = new OCRPool(Math.max(1, Math.min(8, +$('workers').value || 2)));
+  const manual = +$('workers').value;
+  let size = manual ? Math.max(1, Math.min(8, manual)) : rec.n;
+  let pool = new OCRPool(size);
   try {
     $('status').textContent = 'Loading OCR engine (first run downloads ~15 MB, then cached)…';
-    await pool.init((m) => { $('status').textContent = m; });
+    try {
+      await pool.init((m) => { $('status').textContent = m; });
+    } catch (e) {
+      // Out of memory / worker start failure: retry once with a single worker
+      if (size === 1) throw e;
+      console.warn('OCR init failed, retrying with 1 worker', e);
+      await pool.terminate();
+      size = 1; pool = new OCRPool(1);
+      $('status').textContent = 'Low memory — retrying with 1 worker…';
+      await pool.init((m) => { $('status').textContent = m; });
+    }
     for (const [fi, file] of files.entries()) {
       const { rows: r, skipped } = await extractPdf(file, {
         pool, signal: abort.signal,

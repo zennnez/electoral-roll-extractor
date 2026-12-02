@@ -37,7 +37,7 @@
   #preview { max-width:100%; border:1px solid var(--line); border-radius:6px; }
   .stats { color:var(--muted); font-size:.85rem; }
   footer { text-align:center; color:var(--muted); font-size:.8rem; padding:12px 0 24px; }
-  footer a { color:var(--accent); }
+  footer a, .card a { color:var(--accent); }
   ul.files { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
 </style>
 </head>
@@ -48,6 +48,8 @@
 
   <div class="card">
     <div id="drop" tabindex="0">Drop roll PDF(s) here or tap to choose<input id="file" type="file" accept="application/pdf" multiple hidden></div>
+    <p class="stats" style="margin:10px 0 0">Need a roll? Download PDFs from the
+      <a href="https://voters.eci.gov.in/download-eroll" target="_blank" rel="noopener noreferrer">ECI e-Roll download page</a>.</p>
     <ul class="files" id="files"></ul>
   </div>
 
@@ -62,7 +64,7 @@
       </label>
       <label>From page <input id="from" type="number" min="1" placeholder="1"></label>
       <label>To page <input id="to" type="number" min="1" placeholder="last"></label>
-      <label>Workers <input id="workers" type="number" min="1" max="8"></label>
+      <label>Workers <input id="workers" type="number" min="1" max="8" placeholder="auto"></label>
       <button id="run" disabled>Extract</button>
       <button id="cancel" class="sec" disabled>Cancel</button>
     </div>

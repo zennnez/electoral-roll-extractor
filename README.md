@@ -80,7 +80,8 @@ Drop a roll PDF on the page and download a CSV. Everything runs client-side, so 
 
 - Stack: pdf.js (render) → OpenCV.js (box detection, watermark inpaint) → Tesseract.js (OCR) → the same field parsing as `data_processor.py`.
 - Output: CSV (UTF-8 with BOM, opens correctly in Excel) with `Page`, `Box` and a `Flags` column marking rows whose EPIC/age/gender/relation failed validation. Cells are editable before download. A raw-OCR CSV is also available.
-- Options: numbering mode (auto / sequential / OCR), page range, number of OCR workers, cancel.
+- Options: numbering mode (auto / sequential / OCR), page range, cancel, and OCR workers (**auto-detected** from CPU cores and device memory; override by typing a number; falls back to 1 worker if the device runs out of memory).
+- Get roll PDFs from the ECI download page: https://voters.eci.gov.in/download-eroll
 - First visit downloads the OCR engine (~15 MB); it is cached afterwards.
 
 ### Auto-publish
