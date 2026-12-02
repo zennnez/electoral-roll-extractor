@@ -57,7 +57,8 @@ OUTPUT_COLUMNS = [
     "Age", 
     "Gender", 
     "House No", 
-    "EPIC No"
+    "EPIC No",
+    "Flags"  # "EPIC" = EPIC failed validation (value kept as read; please review)
 ]
 
 # Logging configuration

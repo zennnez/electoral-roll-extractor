@@ -448,6 +448,8 @@ def process_raw_data(df: pd.DataFrame, required_columns: List[str]) -> pd.DataFr
         # OCR text (so the row can be reviewed) rather than blanking it.
         validated = raw_epic.apply(validate_and_fix_epic)
         processed_df['EPIC No'] = validated.where(validated != '', raw_epic)
+        # Flag (but keep) EPICs that failed validation so they can be reviewed
+        processed_df['Flags'] = validated.apply(lambda v: '' if v else 'EPIC')
         
         # Extract and format voter name
         processed_df['Voter Full Name'] = name_series.apply(extract_and_format_name)

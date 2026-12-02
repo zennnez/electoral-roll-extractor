@@ -149,6 +149,7 @@ export function validateAndFixEpic(raw, knownPrefixes = []) {
   const { prefix, num } = best;
   const epic = prefix + num.slice(0, 7);
   const valid = /^[A-Z]{3}\d{7}$/.test(epic);
+  // Flagged-but-kept: an invalid EPIC is still saved (best-effort text) and marked in Flags.
   return { epic: valid ? epic : cleaned, valid };
 }
 

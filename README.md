@@ -101,7 +101,7 @@ Differences from the Python pipeline: Gaussian blur (as in `--fast-preprocess`) 
 
 ### EPIC reading (both versions)
 
-The EPIC is OCR'd from a taller, 2x-upscaled crop as a single line restricted to A-Z/0-9, then validated (3 letters + 7 digits). Validated values are written to the output; if validation fails the raw OCR text is kept (and flagged in the browser version) so the row can be reviewed. Short numbers are never zero-padded.
+The EPIC is OCR'd from a taller, 2x-upscaled crop as a single line restricted to A-Z/0-9, then validated (3 letters + 7 digits). Validated values are written to the output; if validation fails the raw OCR text is kept (and flagged in the browser version) so the row can be reviewed. Short numbers are never zero-padded. An EPIC that fails validation is **flagged but still saved**: the `Flags` column shows `EPIC` (Python and browser), and if the strict OCR read comes back empty a second, general read is tried so the cell is never left blank.
 
 ## 📋 Requirements (Python version)
 
@@ -167,3 +167,7 @@ electoral-roll-extractor/
     ├── output/                # Processed data output
     └── debug/                 # Debug images and logs
 ```
+
+## 👤 Author
+
+**zennnez** · [GitHub](https://github.com/zennnez) · [Repository](https://github.com/zennnez/electoral-roll-extractor)

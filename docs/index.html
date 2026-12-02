@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Electoral Roll Extractor</title>
+<meta name="author" content="zennnez">
 <meta name="description" content="Extract voter data from electoral roll PDFs to CSV, entirely in your browser. Nothing is uploaded.">
 <style>
   :root { --bg:#f7f7f5; --fg:#1c1c1a; --muted:#6b6b66; --card:#fff; --line:#dcdcd6; --accent:#1f6f5c; --warn:#b45309; --err:#b42318; }
@@ -35,6 +36,8 @@
   td[contenteditable]:focus { outline:2px solid var(--accent); }
   #preview { max-width:100%; border:1px solid var(--line); border-radius:6px; }
   .stats { color:var(--muted); font-size:.85rem; }
+  footer { text-align:center; color:var(--muted); font-size:.8rem; padding:12px 0 24px; }
+  footer a { color:var(--accent); }
   ul.files { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:.85rem; }
 </style>
 </head>
@@ -81,6 +84,7 @@
     <details><summary class="stats">Last page preview</summary><canvas id="preview"></canvas></details>
   </div>
 </main>
+<footer>Made by <a href="https://github.com/zennnez">zennnez</a> · <a href="https://github.com/zennnez/electoral-roll-extractor">Source on GitHub</a> · runs entirely in your browser</footer>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

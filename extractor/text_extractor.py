@@ -221,6 +221,12 @@ def process_voter_box(
         
         # Extract top right text (EPIC number)
         top_right_text = extract_epic(clean_img, iw+10, 0, w-iw-10, ih)
+        # Never lose the EPIC: if the strict read is empty/short, fall back to the
+        # plain OCR read and keep whichever looks closer to a 10-char EPIC.
+        if len(''.join(c for c in top_right_text if c.isalnum())) < 10:
+            fallback = extract_text(clean_img, iw+10, 0, w-iw-10, ih)
+            if len(''.join(c for c in fallback if c.isalnum())) > len(''.join(c for c in top_right_text if c.isalnum())):
+                top_right_text = fallback
         
         # Define region for the main text block
         text_x = 5

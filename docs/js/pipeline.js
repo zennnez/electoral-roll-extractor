@@ -340,7 +340,14 @@ export async function extractPdf(file, opts) {
         const [ocrNumber, epic, main] = await Promise.all([
           pool.readDigits(j.numberCanvas), pool.readEpic(j.epicCanvas), pool.readText(j.mainCanvas),
         ]);
-        return { j, ocrNumber: ocrNumber.replace(/\D/g, ''), epic, main };
+        // Never lose the EPIC: if the strict A-Z/0-9 read is short/empty, also try the
+        // general OCR on the same crop and keep the longer alphanumeric result.
+        let epicText = epic;
+        if (epicText.replace(/[^A-Za-z0-9]/g, '').length < 10) {
+          const alt = await pool.readText(j.epicCanvas);
+          if (alt.replace(/[^A-Za-z0-9]/g, '').length > epicText.replace(/[^A-Za-z0-9]/g, '').length) epicText = alt;
+        }
+        return { j, ocrNumber: ocrNumber.replace(/\D/g, ''), epic: epicText, main };
       }));
       if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
 
